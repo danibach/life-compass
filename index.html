@@ -27,6 +27,10 @@
     textarea:focus { outline: none; }
     .dd-title { display: block; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin-bottom: 4px; }
     input[type="range"] { -webkit-appearance: none; width: 100%; height: 6px; background: #ddd; border-radius: 5px; margin-top: 8px; }
+    #mantra-overlay { position: fixed; inset: 0; z-index: 200; display: none; align-items: center; justify-content: center; padding: calc(env(safe-area-inset-top) + 2rem) 2rem calc(env(safe-area-inset-bottom) + 2rem); background: linear-gradient(135deg, #1e293b 0%, #312e81 55%, #4c1d95 100%); color: white; text-align: center; opacity: 0; transition: opacity 0.4s ease; }
+    #mantra-overlay.show { display: flex; }
+    #mantra-overlay.visible { opacity: 1; }
+    #mantra-text { font-size: clamp(1.6rem, 6vw, 3rem); font-weight: 800; line-height: 1.3; letter-spacing: -0.01em; white-space: pre-wrap; max-width: 40rem; }
     input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; background: white; border: 1px solid #ccc; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
   </style>
 </head>
@@ -126,13 +130,33 @@
 
     <!-- Goals Section (formerly Vision) -->
     <section id="goals" class="tab-content"><div id="goal-matrix" class="space-y-4"></div></section>
+
+    <!-- Mantras Section -->
+    <section id="mantras" class="tab-content">
+      <button onclick="showRandomMantra()" class="w-full py-3 mb-6 bg-indigo-600 text-white font-bold rounded-xl text-[10px] uppercase tracking-widest">✦ Show me a mantra</button>
+      <div id="mantra-list" class="space-y-4"></div>
+      <button onclick="addMantra()" class="mt-6 w-full py-3 bg-blue-50 text-blue-600 font-bold rounded-xl text-[10px] uppercase tracking-widest">Add New Mantra +</button>
+    </section>
   </main>
+
+  <!-- Full-screen mantra (tap to close) -->
+  <div id="mantra-overlay" onclick="hideMantra()">
+    <div>
+      <div class="text-[10px] font-black uppercase tracking-[0.3em] opacity-50 mb-8">Mantra</div>
+      <p id="mantra-text"></p>
+      <div class="mt-12 flex justify-center gap-3">
+        <button onclick="event.stopPropagation(); showRandomMantra()" class="px-4 py-2 rounded-full bg-white/15 text-[10px] font-black uppercase tracking-widest">↻ Another</button>
+        <button onclick="event.stopPropagation(); hideMantra()" class="px-4 py-2 rounded-full bg-white/15 text-[10px] font-black uppercase tracking-widest">Close</button>
+      </div>
+    </div>
+  </div>
 
   <nav class="fixed bottom-0 w-full bg-white/90 backdrop-blur-xl border-t border-slate-200 flex justify-around py-4 z-50">
     <button onclick="showTab('attitudes', 'Habits', this)" class="nav-btn flex flex-col items-center gap-1 text-blue-600"><span class="text-[10px] font-black uppercase">Habits</span></button>
     <button onclick="showTab('journal', 'Daily Journal', this)" class="nav-btn flex flex-col items-center gap-1 text-slate-400"><span class="text-[10px] font-black uppercase">Journal</span></button>
     <button onclick="showTab('ikigai', 'Ikigai Center', this)" class="nav-btn flex flex-col items-center gap-1 text-slate-400"><span class="text-[10px] font-black uppercase">Ikigai</span></button>
     <button onclick="showTab('goals', 'Goals', this)" class="nav-btn flex flex-col items-center gap-1 text-slate-400"><span class="text-[10px] font-black uppercase">Goals</span></button>
+    <button onclick="showTab('mantras', 'Mantras', this); showRandomMantra()" class="nav-btn flex flex-col items-center gap-1 text-slate-400"><span class="text-[10px] font-black uppercase">Mantras</span></button>
   </nav>
 
   <script>
@@ -233,6 +257,66 @@
       }
     }
 
+    // MANTRAS LOGIC
+    let mantras = JSON.parse(localStorage.getItem('mantras-v1')) || [
+      "I am exactly where I need to be.",
+      "Small steps every day."
+    ];
+    let lastMantraIndex = -1;
+    let hideTimer = null;
+
+    function saveMantras() { localStorage.setItem('mantras-v1', JSON.stringify(mantras)); }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function renderMantras() {
+      const list = document.getElementById('mantra-list');
+      if (!mantras.length) {
+        list.innerHTML = `<p class="text-center text-xs text-slate-400 py-8">No mantras yet. Add your first one below.</p>`;
+        return;
+      }
+      list.innerHTML = mantras.map((m, i) => `
+        <div class="deep-dive-card relative" style="border-left-color:#818CF8">
+          <button onclick="deleteMantra(${i})" title="Delete" class="absolute top-3 right-3 text-red-400 text-xs font-bold">✕</button>
+          <label class="dd-title">Mantra ${i + 1}</label>
+          <textarea rows="2" style="min-height:48px" oninput="editMantra(${i}, this.value)">${escapeHtml(m)}</textarea>
+        </div>`).join('');
+    }
+
+    function addMantra() {
+      mantras.push('');
+      saveMantras();
+      renderMantras();
+      const areas = document.querySelectorAll('#mantra-list textarea');
+      areas[areas.length - 1].focus();
+    }
+
+    function editMantra(index, text) { mantras[index] = text; saveMantras(); }
+
+    function deleteMantra(index) {
+      if (confirm("Delete this mantra?")) { mantras.splice(index, 1); saveMantras(); renderMantras(); }
+    }
+
+    function showRandomMantra() {
+      const pool = mantras.map((m, i) => i).filter(i => mantras[i].trim());
+      if (!pool.length) return;
+      let candidates = pool.length > 1 ? pool.filter(i => i !== lastMantraIndex) : pool;
+      lastMantraIndex = candidates[Math.floor(Math.random() * candidates.length)];
+      document.getElementById('mantra-text').innerText = mantras[lastMantraIndex].trim();
+      const overlay = document.getElementById('mantra-overlay');
+      clearTimeout(hideTimer);
+      overlay.classList.add('show');
+      requestAnimationFrame(() => overlay.classList.add('visible'));
+    }
+
+    function hideMantra() {
+      const overlay = document.getElementById('mantra-overlay');
+      overlay.classList.remove('visible');
+      hideTimer = setTimeout(() => overlay.classList.remove('show'), 400);
+    }
+
     function exportData() {
       const data = JSON.stringify(localStorage);
       const a = document.createElement('a');
@@ -251,7 +335,7 @@
           Object.keys(data).forEach(k => localStorage.setItem(k, data[k]));
           location.reload();
         };
-        reader.readAsText(e.target.files);
+        reader.readAsText(e.target.files[0]);
       };
       input.click();
     }
@@ -269,6 +353,7 @@
     renderGoals();
     loadIki();
     loadJournal();
+    renderMantras();
   </script>
 </body>
 </html>
